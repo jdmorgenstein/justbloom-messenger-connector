@@ -33,9 +33,15 @@ func TestMessagixStepsMapToTheConnectorSteps(t *testing.T) {
 	if _, err := p.stepOf(&bridgev2.LoginStep{StepID: "x.mfa_type", UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{{Options: []string{"Use a passkey"}}}}}); !errors.Is(err, &provider.LoginError{Code: provider.ErrCodeNoSupportedMFA}) {
 		t.Fatalf("passkey only: %v", err)
 	}
-	for _, id := range []string{"x.captcha", "x.recaptcha", "x.dialog", "x.choose_contact_point"} {
-		if _, err := p.stepOf(&bridgev2.LoginStep{StepID: id}); err == nil {
-			t.Fatalf("%s should end the sign-in", id)
+	for id, want := range map[string]provider.LoginError{
+		"x.captcha":              {Code: provider.ErrCodeTextCaptcha},
+		"x.recaptcha":            {Code: provider.ErrCodeReCaptcha},
+		"x.dialog":               {Code: provider.ErrCodeChallenge, Step: "dialog"},
+		"x.choose_contact_point": {Code: provider.ErrCodeChallenge, Step: "choose_contact_point"},
+	} {
+		var got *provider.LoginError
+		if _, err := p.stepOf(&bridgev2.LoginStep{StepID: id}); !errors.As(err, &got) || *got != want {
+			t.Fatalf("%s should end the sign-in as %v: %v", id, want, err)
 		}
 	}
 }

@@ -354,6 +354,11 @@ func (sess *Session) step(st signin.Step) error {
 // apply feeds a provider answer to the machine and acts on it. The caller holds signMu.
 func (sess *Session) apply(step provider.LoginStep, err error) {
 	ans := sess.machine.Apply(step, err, sess.svc.cfg.Now())
+	var refused *provider.LoginError
+	if errors.As(err, &refused) {
+		// Several of Meta's answers close a sign-in with one code: the log says which it was.
+		sess.svc.cfg.Log.Refusal(string(refused.Code), refused.Step)
+	}
 	switch {
 	case ans.State == signin.StateClosed:
 		if ans.Error == signin.CodeCheckNeeded {

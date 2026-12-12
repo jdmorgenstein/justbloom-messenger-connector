@@ -319,7 +319,7 @@ func (p *Provider) stepOf(step *bridgev2.LoginStep) (provider.LoginStep, error) 
 		return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeMandatoryOAuth}
 	}
 	// A dialog, an account or contact-point choice, or anything new: Just Bloom cannot finish it here (MS47).
-	return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeChallenge}
+	return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeChallenge, Step: name}
 }
 
 func canCancel(step *bridgev2.LoginStep) bool {

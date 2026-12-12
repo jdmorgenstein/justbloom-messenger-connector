@@ -239,6 +239,8 @@ const (
 // messagix's own text is never kept or forwarded (edge cases 12.12).
 type LoginError struct {
 	Code LoginErrorCode
+	// Step is messagix's own name of a step Just Bloom cannot finish ("choose_contact_point"), for the log only.
+	Step string
 }
 
 func (e *LoginError) Error() string { return "provider: login error " + string(e.Code) }
@@ -439,7 +441,7 @@ type HistoryPage struct {
 	Messages []Message
 	Before   string // cursor for the next (older) page
 	Done     bool
-	Lost     int // records with nothing to keep: no id or no time
+	Lost     int      // records with nothing to keep: no id or no time
 	Unsent   []string // message ids the backup shows unsent for everyone: never stored, and never back (T120 step 6)
 }
 

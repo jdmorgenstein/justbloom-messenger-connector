@@ -26,6 +26,7 @@ var events = map[string]bool{
 	"session_closed":    true,
 	"signin_step":       true,
 	"signin_closed":     true,
+	"signin_refused":    true,
 	"ready":             true,
 	"needs_person":      true,
 	"commit":            true,
@@ -65,6 +66,18 @@ var reasons = map[string]bool{
 	"timeout": true, "confirmed": true, "not_confirmed": true,
 }
 
+// refusals are messagix's login error codes (provider.LoginErrorCode) and the
+// names of its steps the connector cannot finish.
+var refusals = map[string]bool{
+	"MissingCookies": true, "Challenge": true, "Consent": true, "Checkpoint": true, "TokenInvalidated": true,
+	"PhoneNumber": true, "InvalidUsername": true, "AFADStopped": true, "MandatoryOAuth": true, "NoSupportedMFA": true,
+	"ReCaptcha": true, "NoSMSAvailable": true, "MandatoryPasskey": true, "TokenExchange": true, "RateLimited": true,
+	"AccountSuspended": true, "HistoryPINLimit": true, "InboxLoadFailed": true, "ClientHTTPFailed": true,
+	"PasswordResetRequired": true, "AccountRecovery": true, "Uninformative": true, "TextCaptcha": true,
+	"SilentCaptcha": true, "Unknown": true,
+	"dialog": true, "confirmation_action": true, "account_selection": true, "choose_contact_point": true,
+}
+
 // levels is the zerolog level allowlist.
 var levels = map[string]bool{
 	"trace": true, "debug": true, "info": true, "warn": true, "error": true, "fatal": true, "panic": true,
@@ -88,6 +101,7 @@ type line struct {
 	Event  string `json:"event"`
 	Reason string `json:"reason,omitempty"`
 	Level  string `json:"level,omitempty"`
+	Step   string `json:"step,omitempty"`
 }
 
 // Event writes {"event":"messenger_<code>"}.
@@ -101,6 +115,22 @@ func (l *Logger) Reason(code, reason string) {
 	ln := line{Event: eventName(code), Reason: "other"}
 	if reasons[reason] {
 		ln.Reason = reason
+	}
+	l.write(ln)
+}
+
+// Refusal writes {"event":"messenger_signin_refused","reason":"<code>","step":"<step>"}:
+// which answer of Meta's ended or sent back a sign-in. What is not on the list is written as "other".
+func (l *Logger) Refusal(code, step string) {
+	ln := line{Event: eventName("signin_refused"), Reason: "other"}
+	if refusals[code] {
+		ln.Reason = code
+	}
+	if step != "" {
+		ln.Step = "other"
+		if refusals[step] {
+			ln.Step = step
+		}
 	}
 	l.write(ln)
 }

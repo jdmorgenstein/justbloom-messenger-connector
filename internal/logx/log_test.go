@@ -51,6 +51,8 @@ func TestCanariesNeverReachTheLog(t *testing.T) {
 		l.Reason(c, c)
 		l.Reason("signin_step", c)
 		l.Reason("signin_closed", "password="+c)
+		l.Refusal(c, c)
+		l.Refusal("Challenge", c)
 		quoted, _ := json.Marshal(c)
 		for _, level := range []string{"warn", c, `"` + c} {
 			lvl, _ := json.Marshal(level)
@@ -72,8 +74,12 @@ func TestCanariesNeverReachTheLog(t *testing.T) {
 				if !strings.HasPrefix(v, prefix) || !(events[strings.TrimPrefix(v, prefix)] || v == prefix+"other") {
 					t.Fatalf("event %q", v)
 				}
+			case "step":
+				if !refusals[v] && v != "other" {
+					t.Fatalf("step %q", v)
+				}
 			case "reason":
-				if !reasons[v] {
+				if !reasons[v] && !refusals[v] {
 					t.Fatalf("reason %q", v)
 				}
 			case "level":
@@ -94,6 +100,9 @@ func TestAllowlistedLines(t *testing.T) {
 	l.Event("nonsense")
 	l.Reason("signin_closed", "not_approved")
 	l.Reason("signin_closed", "")
+	l.Refusal("TextCaptcha", "")
+	l.Refusal("Challenge", "choose_contact_point")
+	l.Refusal("Meta says", "a new step")
 	_, _ = l.Library().Write([]byte(`{"level":"warn","message":"x"}` + "\n"))
 	_, _ = l.Library().Write([]byte(`garbage`))
 	want := strings.Join([]string{
@@ -101,6 +110,9 @@ func TestAllowlistedLines(t *testing.T) {
 		`{"event":"messenger_other"}`,
 		`{"event":"messenger_signin_closed","reason":"not_approved"}`,
 		`{"event":"messenger_signin_closed","reason":"other"}`,
+		`{"event":"messenger_signin_refused","reason":"TextCaptcha"}`,
+		`{"event":"messenger_signin_refused","reason":"Challenge","step":"choose_contact_point"}`,
+		`{"event":"messenger_signin_refused","reason":"other","step":"other"}`,
 		`{"event":"messenger_library_log","level":"warn"}`,
 		`{"event":"messenger_library_log","level":"other"}`,
 	}, "\n") + "\n"

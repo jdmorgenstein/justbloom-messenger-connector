@@ -340,7 +340,7 @@ var allowed = func() map[string]bool {
 		"mp4 ogg adts mp3 webm wav aac opus vorbis amr alac none",
 		"app sms whatsapp approve backup starting ready signed_out check_needed blocked closed",
 		"wrong_password wrong_code wrong_username phone_number not_approved loop method_unsupported rate_limited unreachable too_many expired wrong_pin pin_stopped invalid wrong_step",
-		"started session_opened session_restored session_closed set_aside set_aside_full redelivered intake_full lost signin_step signin_closed needs_person commit commit_failed restore_failed reconnect delivery_refused delivery_retry history_page history_wait pin_step voice_unavailable voice_refused send send_unknown sign_out library_log shutdown error",
+		"started session_opened session_restored session_closed set_aside set_aside_full redelivered intake_full lost signin_step signin_refused signin_closed needs_person commit commit_failed restore_failed reconnect delivery_refused delivery_retry history_page history_wait pin_step voice_unavailable voice_refused send send_unknown sign_out library_log shutdown error",
 	} {
 		for _, w := range strings.Fields(list) {
 			m[w] = true
