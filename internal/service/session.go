@@ -486,6 +486,9 @@ func (sess *Session) finish(account provider.Account) {
 		if limited(err) {
 			sess.pause(0) // 8.4's wait, kept in s:wait
 		}
+		if code, ok := provider.LoginErrorCodeOf(err); ok {
+			sess.svc.cfg.Log.Refusal(string(code), "connect")
+		}
 		fail(closeCode(err)) // what Meta asked for is not lost in "other"
 		return
 	}

@@ -30,3 +30,15 @@ func TestTheLogSaysWhichAnswerEndedASignIn(t *testing.T) {
 		}
 	}
 }
+
+// Meta can take the password and refuse the connection right after it: the log says that too.
+func TestTheLogSaysWhenTheFirstConnectIsRefused(t *testing.T) {
+	w, ans := signInRefused(t, &provider.LoginError{Code: provider.ErrCodeCheckpoint})
+	if ans["error"] != "check_needed" {
+		t.Fatalf("the admin's answer %v", ans)
+	}
+	want := `{"event":"messenger_signin_refused","reason":"Checkpoint","step":"connect"}` + "\n" + `{"event":"messenger_signin_closed","reason":"check_needed"}`
+	if out := w.logs.String(); !strings.Contains(out, want) {
+		t.Fatalf("the log has no %s:\n%s", want, out)
+	}
+}

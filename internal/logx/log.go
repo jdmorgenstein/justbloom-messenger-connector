@@ -76,6 +76,7 @@ var refusals = map[string]bool{
 	"PasswordResetRequired": true, "AccountRecovery": true, "Uninformative": true, "TextCaptcha": true,
 	"SilentCaptcha": true, "Unknown": true,
 	"dialog": true, "confirmation_action": true, "account_selection": true, "choose_contact_point": true,
+	"connect": true, // the first connection, right after the sign-in
 }
 
 // levels is the zerolog level allowlist.
