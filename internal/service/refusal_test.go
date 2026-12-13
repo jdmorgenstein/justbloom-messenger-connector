@@ -22,10 +22,14 @@ func TestTheLogSaysWhichAnswerEndedASignIn(t *testing.T) {
 		w.fake.ScriptLogin(fake.PasswordStep(), fake.FailsWith(err))
 		w.call(t, http.MethodPut, "/sessions/"+session, map[string]string{"deliveryToken": token})
 		_, ans := w.call(t, http.MethodPost, "/sessions/"+session+"/sign-in", map[string]string{"step": "password", "username": "canary.user@example.test", "password": "CanaryPass-1!"})
-		if ans["state"] != "closed" || ans["error"] != "check_needed" {
+		code := "check_needed"
+		if !strings.Contains(want, "Checkpoint") {
+			code = "check_unsupported" // facebook.com shows her nothing of it
+		}
+		if ans["state"] != "closed" || ans["error"] != code {
 			t.Fatalf("%v: the admin's answer %v", err, ans)
 		}
-		if out := w.logs.String(); !strings.Contains(out, want+"\n"+`{"event":"messenger_signin_closed","reason":"check_needed"}`) || strings.Contains(out, "canary") {
+		if out := w.logs.String(); !strings.Contains(out, want+"\n"+`{"event":"messenger_signin_closed","reason":"`+code+`"}`) || strings.Contains(out, "canary") {
 			t.Fatalf("the log has no %s:\n%s", want, out)
 		}
 	}
@@ -40,5 +44,40 @@ func TestTheLogSaysWhenTheFirstConnectIsRefused(t *testing.T) {
 	want := `{"event":"messenger_signin_refused","reason":"Checkpoint","step":"connect"}` + "\n" + `{"event":"messenger_signin_closed","reason":"check_needed"}`
 	if out := w.logs.String(); !strings.Contains(out, want) {
 		t.Fatalf("the log has no %s:\n%s", want, out)
+	}
+}
+
+// The picture reaches the answer, what she types reaches Meta only, and neither reaches the log.
+func TestACaptchaPassesThroughTheService(t *testing.T) {
+	w := newWorld(t)
+	image, audio := "data:image/png;base64,Q0FOQVJZ", "data:audio/mpeg;base64,U09VTkQ="
+	w.fake.ScriptLogin(fake.PasswordStep(), fake.CaptchaStep(image, audio), fake.CaptchaStep(image+"AA", ""), fake.Done("100000000000001", "Ana Advocate"))
+	post := func(body map[string]string) map[string]any {
+		_, ans := w.call(t, http.MethodPost, "/sessions/"+session+"/sign-in", body)
+		return ans
+	}
+	w.call(t, http.MethodPut, "/sessions/"+session, map[string]string{"deliveryToken": token})
+	ans := post(map[string]string{"step": "password", "username": "canary.user@example.test", "password": "CanaryPass-1!"})
+	if c, _ := ans["captcha"].(map[string]any); ans["state"] != "waiting_captcha" || c["image"] != image || c["audio"] != audio {
+		t.Fatalf("asked: %v", ans)
+	}
+	if _, again := w.call(t, http.MethodGet, "/sessions/"+session, nil); again["captcha"] == nil {
+		t.Fatalf("opened again: %v", again)
+	}
+	ans = post(map[string]string{"step": "captcha", "code": "CanaryChars"})
+	if c, _ := ans["captcha"].(map[string]any); ans["error"] != "wrong_captcha" || c["image"] != image+"AA" {
+		t.Fatalf("a wrong answer: %v", ans)
+	}
+	if ans = post(map[string]string{"step": "captcha", "code": "right"}); ans["state"] != "ready" || ans["captcha"] != nil {
+		t.Fatalf("a right answer: %v", ans)
+	}
+	rows := w.vault.dump()
+	for _, secret := range []string{"CanaryChars", "Q0FOQVJZ", "U09VTkQ"} {
+		if strings.Contains(w.logs.String(), secret) || strings.Contains(rows, secret) {
+			t.Fatalf("%s was kept", secret)
+		}
+	}
+	if !strings.Contains(w.logs.String(), `{"event":"messenger_signin_step","reason":"captcha"}`) {
+		t.Fatalf("the log has no captcha step:\n%s", w.logs.String())
 	}
 }

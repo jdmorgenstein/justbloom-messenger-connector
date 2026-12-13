@@ -104,6 +104,11 @@ func CodeStep(kind provider.CodeKind, anotherWay bool) LoginReply {
 	return LoginReply{Step: provider.LoginStep{Kind: provider.StepCode, CodeKind: kind, CanCancel: anotherWay}}
 }
 
+// CaptchaStep scripts Meta's text captcha.
+func CaptchaStep(image, audio string) LoginReply {
+	return LoginReply{Step: provider.LoginStep{Kind: provider.StepCaptcha, Captcha: provider.Captcha{Image: image, Audio: audio}}}
+}
+
 // ApprovalStep scripts the approve-on-another-device step.
 func ApprovalStep(canCancel bool) LoginReply {
 	return LoginReply{Step: provider.LoginStep{Kind: provider.StepApproval, CanCancel: canCancel}}

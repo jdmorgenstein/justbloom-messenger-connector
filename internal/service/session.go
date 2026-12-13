@@ -300,6 +300,9 @@ func (sess *Session) status() map[string]any {
 	if ans.AnotherWay {
 		out["anotherWay"] = true
 	}
+	if ans.Captcha != nil {
+		out["captcha"] = ans.Captcha
+	}
 	if ans.PINTriesLeft > 0 {
 		out["pinTriesLeft"] = ans.PINTriesLeft
 	}
@@ -361,7 +364,7 @@ func (sess *Session) apply(step provider.LoginStep, err error) {
 	}
 	switch {
 	case ans.State == signin.StateClosed:
-		if ans.Error == signin.CodeCheckNeeded {
+		if ans.Error == signin.CodeCheckNeeded || ans.Error == signin.CodeCheckUnsupported {
 			sess.mu.Lock()
 			sess.challenges++
 			sess.mu.Unlock()

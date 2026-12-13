@@ -109,6 +109,7 @@ const (
 	InputPassword   InputKind = "password"
 	InputChoose     InputKind = "choose"
 	InputCode       InputKind = "code"
+	InputCaptcha    InputKind = "captcha" // Code holds the characters she typed
 	InputAnotherWay InputKind = "another_way"
 	InputWait       InputKind = "wait"
 )
@@ -137,6 +138,7 @@ const (
 	StepPassword StepKind = "password" // user-input step with username and password fields
 	StepChoose   StepKind = "choose"   // select step for the MFA or verification method
 	StepCode     StepKind = "code"     // 2FA code or backup code step
+	StepCaptcha  StepKind = "captcha"  // Meta's text captcha: its picture, and the characters typed from it
 	StepApproval StepKind = "approval" // DisplayAndWait step afad_wait
 	StepDone     StepKind = "done"     // signed in
 )
@@ -199,6 +201,14 @@ type LoginStep struct {
 	CanCancel bool
 	// Account, for StepDone.
 	Account Account
+	// Captcha, for StepCaptcha.
+	Captcha Captcha
+}
+
+// Captcha is Meta's text captcha as the sheet shows it: data URLs. Audio is empty when Meta's has no type a browser plays.
+type Captcha struct {
+	Image string `json:"image"`
+	Audio string `json:"audio,omitempty"`
 }
 
 // LoginErrorCode is a messagix loginerrors code (edge cases 2.1).

@@ -57,11 +57,11 @@ var events = map[string]bool{
 // and 8.2, step names, stop reasons and delivery answers.
 var reasons = map[string]bool{
 	"wrong_password": true, "wrong_code": true, "wrong_username": true, "phone_number": true,
-	"not_approved": true, "check_needed": true, "method_unsupported": true,
+	"not_approved": true, "check_needed": true, "check_unsupported": true, "method_unsupported": true,
 	"rate_limited": true, "blocked": true, "other": true, "unreachable": true,
 	"expired": true, "wrong_pin": true, "pin_stopped": true,
 	"wrong_step": true, "invalid": true,
-	"password": true, "choose": true, "code": true, "another_way": true, "pin": true, "skip_pin": true,
+	"password": true, "choose": true, "code": true, "captcha": true, "another_way": true, "pin": true, "skip_pin": true,
 	"signed_out": true, "authority_changed": true, "channel_off": true, "not_found": true,
 	"timeout": true, "confirmed": true, "not_confirmed": true,
 }

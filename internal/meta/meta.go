@@ -10,8 +10,11 @@ package meta
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"mime"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +23,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/event"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/bloks"
@@ -243,6 +247,8 @@ func (p *Provider) inputFor(in provider.LoginInput, last string) (map[string]str
 			field = "otp_code"
 		}
 		return map[string]string{field: in.Code}, nil
+	case provider.InputCaptcha:
+		return map[string]string{"captcha_code": in.Code}, nil
 	}
 	return nil, errors.New("meta: unknown input")
 }
@@ -312,6 +318,9 @@ func (p *Provider) stepOf(step *bridgev2.LoginStep) (provider.LoginStep, error) 
 	case "afad_wait":
 		return provider.LoginStep{Kind: provider.StepApproval, CanCancel: canCancel(step)}, nil
 	case "captcha":
+		if c, ok := captchaOf(step); ok {
+			return provider.LoginStep{Kind: provider.StepCaptcha, Captcha: c}, nil
+		}
 		return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeTextCaptcha}
 	case "recaptcha":
 		return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeReCaptcha}
@@ -320,6 +329,42 @@ func (p *Provider) stepOf(step *bridgev2.LoginStep) (provider.LoginStep, error) 
 	}
 	// A dialog, an account or contact-point choice, or anything new: Just Bloom cannot finish it here (MS47).
 	return provider.LoginStep{}, &provider.LoginError{Code: provider.ErrCodeChallenge, Step: name}
+}
+
+// The largest captcha files passed on, and the audio types a browser plays. Pictures are told by their own bytes.
+const (
+	maxCaptchaImage = 256 << 10
+	maxCaptchaAudio = 1 << 20
+)
+
+var captchaImages = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+var captchaAudio = map[string]bool{"audio/mpeg": true, "audio/mp3": true, "audio/ogg": true, "audio/wav": true, "audio/x-wav": true, "audio/wave": true, "audio/mp4": true, "audio/aac": true}
+
+// captchaOf is the captcha step's picture and audio; false when there is no picture to show.
+func captchaOf(step *bridgev2.LoginStep) (provider.Captcha, bool) {
+	var c provider.Captcha
+	if step.UserInputParams == nil {
+		return c, false
+	}
+	for _, a := range step.UserInputParams.Attachments {
+		if a == nil || len(a.Content) == 0 {
+			continue
+		}
+		data := func(kind string) string {
+			return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(a.Content)
+		}
+		switch a.Type {
+		case event.MsgImage:
+			if kind := http.DetectContentType(a.Content); captchaImages[kind] && len(a.Content) <= maxCaptchaImage {
+				c.Image = data(kind)
+			}
+		case event.MsgAudio:
+			if kind, _, err := mime.ParseMediaType(a.Info.MimeType); err == nil && captchaAudio[kind] && len(a.Content) <= maxCaptchaAudio {
+				c.Audio = data(kind)
+			}
+		}
+	}
+	return c, c.Image != ""
 }
 
 func canCancel(step *bridgev2.LoginStep) bool {

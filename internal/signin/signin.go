@@ -41,6 +41,7 @@ const (
 	StateWaitingPassword State = "waiting_password"
 	StateWaitingChoice   State = "waiting_choice"
 	StateWaitingCode     State = "waiting_code"
+	StateWaitingCaptcha  State = "waiting_captcha"
 	StateWaitingApproval State = "waiting_approval"
 	StateConnectedPIN    State = "connected_pin"
 	StateReady           State = "ready"
@@ -57,7 +58,9 @@ const (
 	CodeWrongUsername     Code = "wrong_username"
 	CodePhoneNumber       Code = "phone_number"
 	CodeNotApproved       Code = "not_approved"
+	CodeWrongCaptcha      Code = "wrong_captcha"
 	CodeCheckNeeded       Code = "check_needed"
+	CodeCheckUnsupported  Code = "check_unsupported" // a check of Meta's that only this sign-in shows, and Just Bloom cannot
 	CodeMethodUnsupported Code = "method_unsupported"
 	CodeRateLimited       Code = "rate_limited"
 	CodeBlocked           Code = "blocked"
@@ -80,6 +83,7 @@ type Answer struct {
 	AnotherWay   bool              `json:"anotherWay,omitempty"`
 	PINTriesLeft int               `json:"pinTriesLeft,omitempty"`
 	Account      *provider.Account `json:"account,omitempty"`
+	Captcha      *provider.Captcha `json:"captcha,omitempty"`
 }
 
 // StepName is the `step` of a sign-in body (edge cases 7.1).
@@ -90,6 +94,7 @@ const (
 	StepPassword   StepName = "password"
 	StepChoose     StepName = "choose"
 	StepCode       StepName = "code"
+	StepCaptcha    StepName = "captcha"
 	StepAnotherWay StepName = "another_way"
 	StepPIN        StepName = "pin"
 	StepSkipPIN    StepName = "skip_pin"
@@ -146,6 +151,8 @@ func (a Action) GoString() string { return a.String() }
 var (
 	pinPattern  = regexp.MustCompile(`^[0-9]{6}$`)
 	codePattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z -]{0,31}$`)
+	// What she typed from the picture: Meta judges it.
+	captchaPattern = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,32}$`)
 )
 
 // Machine is one sign-in.
@@ -155,6 +162,7 @@ type Machine struct {
 	methods    []provider.Method
 	codeKind   provider.CodeKind
 	anotherWay bool
+	captcha    provider.Captcha
 	pinTries   int
 	account    *provider.Account
 	finishing  bool // messagix said done; waiting for Connected
@@ -188,6 +196,9 @@ func (m *Machine) Answer() Answer {
 	case StateWaitingCode:
 		a.CodeKind = m.codeKind
 		a.AnotherWay = m.anotherWay
+	case StateWaitingCaptcha:
+		captcha := m.captcha
+		a.Captcha = &captcha
 	case StateWaitingApproval:
 		a.AnotherWay = m.anotherWay
 	case StateConnectedPIN:
@@ -208,6 +219,8 @@ func (m *Machine) allows(name StepName) bool {
 		return m.state == StateWaitingChoice
 	case StepCode:
 		return m.state == StateWaitingCode
+	case StepCaptcha:
+		return m.state == StateWaitingCaptcha
 	case StepAnotherWay:
 		return (m.state == StateWaitingCode || m.state == StateWaitingApproval) && m.anotherWay
 	case StepPIN, StepSkipPIN:
@@ -249,6 +262,12 @@ func (m *Machine) Accept(s Step, now time.Time) (Action, error) {
 			return Action{}, invalid("code")
 		}
 		in = provider.LoginInput{Kind: provider.InputCode, Code: code}
+	case StepCaptcha:
+		typed := strings.TrimSpace(s.Code)
+		if !captchaPattern.MatchString(typed) {
+			return Action{}, invalid("code")
+		}
+		in = provider.LoginInput{Kind: provider.InputCaptcha, Code: typed}
 	case StepAnotherWay:
 		in = provider.LoginInput{Kind: provider.InputAnotherWay}
 	case StepPIN:
@@ -277,6 +296,8 @@ func answeredKind(name StepName) provider.StepKind {
 		return provider.StepChoose
 	case StepCode:
 		return provider.StepCode
+	case StepCaptcha:
+		return provider.StepCaptcha
 	}
 	return ""
 }
@@ -303,16 +324,18 @@ func (m *Machine) Apply(step provider.LoginStep, err error, now time.Time) Answe
 		return m.Answer()
 	}
 	wrong := answered != "" && step.Kind == answered &&
-		(answered == provider.StepPassword || answered == provider.StepCode)
+		(answered == provider.StepPassword || answered == provider.StepCode || answered == provider.StepCaptcha)
 	switch {
 	case wrong && step.Kind == provider.StepPassword:
 		m.err = CodeWrongPassword
+	case wrong && step.Kind == provider.StepCaptcha:
+		m.err = CodeWrongCaptcha
 	case wrong:
 		m.err = CodeWrongCode
 	default:
 		m.err = ""
 	}
-	m.methods, m.anotherWay = nil, false
+	m.methods, m.anotherWay, m.captcha = nil, false, provider.Captcha{}
 	switch step.Kind {
 	case provider.StepPassword:
 		m.state = StateWaitingPassword
@@ -334,6 +357,8 @@ func (m *Machine) Apply(step provider.LoginStep, err error, now time.Time) Answe
 		m.state = StateWaitingCode
 		m.codeKind = codeKind(step.CodeKind)
 		m.anotherWay = step.CanCancel
+	case provider.StepCaptcha:
+		m.state, m.captcha = StateWaitingCaptcha, step.Captcha
 	case provider.StepApproval:
 		m.state = StateWaitingApproval
 		m.anotherWay = step.CanCancel
@@ -378,9 +403,15 @@ func (m *Machine) applyError(err error) {
 	switch code {
 	case provider.ErrCodeAFADStopped:
 		m.close(CodeNotApproved)
+	case provider.ErrCodeReCaptcha, provider.ErrCodeTextCaptcha, provider.ErrCodeSilentCaptcha:
+		m.close(CodeCheckUnsupported)
 	case provider.ErrCodeCheckpoint, provider.ErrCodeChallenge, provider.ErrCodeConsent,
-		provider.ErrCodeReCaptcha, provider.ErrCodeTextCaptcha, provider.ErrCodeSilentCaptcha,
 		provider.ErrCodePasswordResetRequired, provider.ErrCodeAccountRecovery:
+		var refused *provider.LoginError
+		if errors.As(err, &refused) && refused.Step != "" {
+			m.close(CodeCheckUnsupported) // a step of this sign-in: facebook.com shows her nothing of it
+			return
+		}
 		m.close(CodeCheckNeeded)
 	case provider.ErrCodeMandatoryOAuth, provider.ErrCodeMandatoryPasskey,
 		provider.ErrCodeNoSupportedMFA, provider.ErrCodeNoSMSAvailable:

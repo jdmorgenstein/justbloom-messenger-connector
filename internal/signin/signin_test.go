@@ -261,10 +261,11 @@ func TestErrorTable(t *testing.T) {
 		{&provider.LoginError{Code: provider.ErrCodeAFADStopped}, StateClosed, CodeNotApproved},
 		{&provider.LoginError{Code: provider.ErrCodeCheckpoint}, StateClosed, CodeCheckNeeded},
 		{&provider.LoginError{Code: provider.ErrCodeChallenge}, StateClosed, CodeCheckNeeded},
+		{&provider.LoginError{Code: provider.ErrCodeChallenge, Step: "choose_contact_point"}, StateClosed, CodeCheckUnsupported},
 		{&provider.LoginError{Code: provider.ErrCodeConsent}, StateClosed, CodeCheckNeeded},
-		{&provider.LoginError{Code: provider.ErrCodeReCaptcha}, StateClosed, CodeCheckNeeded},
-		{&provider.LoginError{Code: provider.ErrCodeTextCaptcha}, StateClosed, CodeCheckNeeded},
-		{&provider.LoginError{Code: provider.ErrCodeSilentCaptcha}, StateClosed, CodeCheckNeeded},
+		{&provider.LoginError{Code: provider.ErrCodeReCaptcha}, StateClosed, CodeCheckUnsupported},
+		{&provider.LoginError{Code: provider.ErrCodeTextCaptcha}, StateClosed, CodeCheckUnsupported},
+		{&provider.LoginError{Code: provider.ErrCodeSilentCaptcha}, StateClosed, CodeCheckUnsupported},
 		{&provider.LoginError{Code: provider.ErrCodePasswordResetRequired}, StateClosed, CodeCheckNeeded},
 		{&provider.LoginError{Code: provider.ErrCodeAccountRecovery}, StateClosed, CodeCheckNeeded},
 		{&provider.LoginError{Code: provider.ErrCodeMandatoryOAuth}, StateClosed, CodeMethodUnsupported},
@@ -464,4 +465,50 @@ func TestSecretsNeverPrint(t *testing.T) {
 	if strings.Contains(err, canaryPassword) {
 		t.Fatal("error holds a secret")
 	}
+}
+
+const picture, sound = "data:image/png;base64,AAAA", "data:audio/mpeg;base64,BBBB"
+
+// The owner's sign-in of 2026-12-12: Meta asks for its text captcha after the password.
+func TestACaptchaIsShownAnsweredAndAskedAgain(t *testing.T) {
+	r := newRig(t, fake.PasswordStep(), fake.CaptchaStep(picture, sound), fake.CaptchaStep(picture+"2", ""), fake.CodeStep(provider.CodeApp, false))
+	ans := r.step(password())
+	want(t, ans, StateWaitingCaptcha, "")
+	if ans.Captcha == nil || *ans.Captcha != (provider.Captcha{Image: picture, Audio: sound}) {
+		t.Fatalf("captcha %v", ans.Captcha)
+	}
+	for _, typed := range []string{"", "   ", strings.Repeat("a", 33), "a\nb"} {
+		var se *StepError
+		if _, err := r.m.Accept(Step{Name: StepCaptcha, Code: typed}, t0); !errors.As(err, &se) || se.Code != CodeInvalid || se.Field != "code" {
+			t.Fatalf("%q: %v", typed, err)
+		}
+	}
+	if _, err := r.m.Accept(Step{Name: StepCode, Code: "123456"}, t0); err == nil {
+		t.Fatal("a security code answered the captcha")
+	}
+	ans = r.step(Step{Name: StepCaptcha, Code: " x7Kp2 "})
+	want(t, ans, StateWaitingCaptcha, CodeWrongCaptcha)
+	if ans.Captcha.Image != picture+"2" || ans.Captcha.Audio != "" {
+		t.Fatalf("the new picture: %v", ans.Captcha)
+	}
+	ans = r.step(Step{Name: StepCaptcha, Code: "right"})
+	want(t, ans, StateWaitingCode, "")
+	if ans.Captcha != nil {
+		t.Fatal("the picture outlived its step")
+	}
+	var typed []string
+	for _, in := range r.f.Inputs() {
+		if in.Kind == provider.InputCaptcha {
+			typed = append(typed, in.Code)
+		}
+	}
+	if strings.Join(typed, ",") != "x7Kp2,right" {
+		t.Fatalf("typed %v", typed)
+	}
+}
+
+func TestACaptchaLeftOpenExpires(t *testing.T) {
+	r := newRig(t, fake.PasswordStep(), fake.CaptchaStep(picture, ""))
+	want(t, r.step(password()), StateWaitingCaptcha, "")
+	want(t, r.m.Tick(t0.Add(PendingTTL)), StateClosed, CodeExpired)
 }
