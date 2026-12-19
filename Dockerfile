@@ -21,6 +21,8 @@ ARG TARGETARCH
 WORKDIR /src
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./
+# go.mod replaces mautrix-meta with this folder's copy (T216), so the download needs its go.mod too.
+COPY third_party/mautrix-meta/go.mod third_party/mautrix-meta/go.sum ./third_party/mautrix-meta/
 RUN go mod download
 COPY . .
 RUN go build -trimpath -ldflags="-s -w -buildid=" -o /out/messenger-connector ./cmd/connector \

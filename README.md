@@ -20,8 +20,9 @@ links, `NOTICE`.
 
 ## Status
 
-Built on `go.mau.fi/mautrix-meta v0.2611.0` (`pkg/messagix`) and the whatsmeow
-commit it pins. Everything is tested against a scripted fake of Meta, against
+Built on `go.mau.fi/mautrix-meta v0.2611.0` (`pkg/messagix`), patched with
+upstream commit 0896a5760 (encrypted-chat registration; see
+`third_party/mautrix-meta/JUSTBLOOM-PATCH.md`), and the whatsmeow commit it pins. Everything is tested against a scripted fake of Meta, against
 Lightspeed tables and backup pages made and encrypted by the tests, and, for
 the Signal state, with real libsignal sessions. **Nothing has run against a
 real Facebook account.** The code marks what only that can answer with

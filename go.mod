@@ -59,3 +59,8 @@ require (
 
 // As mautrix-meta v0.2611.0 itself replaces it (a dependency's replace does not apply to this module).
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56
+
+// mautrix-meta v0.2611.0 plus only upstream commit 0896a5760 (#718, 2026-12-04):
+// Facebook removed the ICDC fetch address, so encrypted-chat registration failed
+// with a 404. See third_party/mautrix-meta/JUSTBLOOM-PATCH.md (T216).
+replace go.mau.fi/mautrix-meta => ./third_party/mautrix-meta
