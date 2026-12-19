@@ -26,8 +26,11 @@ import (
 // Timeouts. Just Bloom has no caps of its own on sign-ins, only Meta's rules
 // (edge cases 8.4, owner decision 2026-12-10 [O2]).
 const (
-	PendingTTL      = 10 * time.Minute
-	ApprovalTTL     = 10 * time.Minute
+	PendingTTL  = 10 * time.Minute
+	ApprovalTTL = 10 * time.Minute
+	// BrowserTTL is how long a sign-in in the remote browser (T368) may wait for its handoff: the browser's
+	// 40 minutes open, plus slack for the handoff itself.
+	BrowserTTL      = 45 * time.Minute
 	MaxSecretLength = 256
 )
 
@@ -43,6 +46,7 @@ const (
 	StateWaitingCode     State = "waiting_code"
 	StateWaitingCaptcha  State = "waiting_captcha"
 	StateWaitingApproval State = "waiting_approval"
+	StateWaitingBrowser  State = "waiting_browser" // T368: the person signs in on facebook.com in the remote browser
 	StateConnectedPIN    State = "connected_pin"
 	StateReady           State = "ready"
 	StateClosed          State = "closed"
@@ -183,6 +187,18 @@ func StartInput() provider.LoginInput { return provider.LoginInput{Kind: provide
 
 // WaitInput is the input for the call that waits out an approval.
 func WaitInput() provider.LoginInput { return provider.LoginInput{Kind: provider.InputWait} }
+
+// Web starts a sign-in on facebook.com's own page in the remote browser (T368): no step of Messenger Lite's
+// is asked for, and only the browser's handoff (Apply with a StepDone, or its error) moves it on.
+func (m *Machine) Web(now time.Time) Answer {
+	if m.state == StateStarting && !m.finishing {
+		m.state, m.err, m.lastStepAt = StateWaitingBrowser, "", now
+	}
+	return m.Answer()
+}
+
+// WaitingBrowser is whether the sign-in waits for the remote browser's handoff.
+func (m *Machine) WaitingBrowser() bool { return m.state == StateWaitingBrowser }
 
 // State is the current state.
 func (m *Machine) State() State { return m.state }
@@ -485,6 +501,10 @@ func (m *Machine) stopPIN() {
 func (m *Machine) Tick(now time.Time) Answer {
 	switch m.state {
 	case StateClosed, StateReady:
+	case StateWaitingBrowser:
+		if !now.Before(m.lastStepAt.Add(BrowserTTL)) {
+			m.close(CodeExpired)
+		}
 	case StateWaitingApproval:
 		if !now.Before(m.approvalSince.Add(ApprovalTTL)) {
 			m.close(CodeExpired)

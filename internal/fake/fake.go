@@ -9,6 +9,8 @@ package fake
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -758,4 +760,24 @@ func (h *SecureHistory) FetchPage(ctx context.Context, req provider.PageRequest)
 		p.Done = true
 	}
 	return p, nil
+}
+
+// StartWeb takes a remote-browser handoff (T368): the next scripted login reply answers it. Only the cookie
+// names are recorded, sorted, never their values.
+func (f *Fake) StartWeb(ctx context.Context, cookies map[string]string) (provider.Account, error) {
+	names := make([]string, 0, len(cookies))
+	for k := range cookies {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	f.mu.Lock()
+	f.record("StartWeb", strings.Join(names, ","))
+	if len(f.login) == 0 {
+		f.mu.Unlock()
+		return provider.Account{}, &provider.LoginError{Code: provider.ErrCodeInboxLoadFailed}
+	}
+	r := f.login[0]
+	f.login = f.login[1:]
+	f.mu.Unlock()
+	return r.Step.Account, r.Err
 }

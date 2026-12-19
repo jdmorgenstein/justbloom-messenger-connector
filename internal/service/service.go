@@ -323,6 +323,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, sess.status())
 	case sub == "sign-in" && r.Method == http.MethodPost:
 		s.signIn(w, r, sess)
+	case sub == "web-session" && r.Method == http.MethodPost:
+		s.webSession(w, r, sess)
 	case sub == "messages" && r.Method == http.MethodPost:
 		s.send(w, r, sess)
 	default:
@@ -350,6 +352,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, id string, exis
 	var body struct {
 		DeliveryToken string `json:"deliveryToken"`
 		Replaces      string `json:"replaces,omitempty"`
+		Web           bool   `json:"web,omitempty"` // T368: the person signs in on facebook.com in the remote browser
 	}
 	if err := readJSON(r, 512, &body); err != nil || !tokenPattern.MatchString(body.DeliveryToken) || body.Replaces != "" && (!sessionPattern.MatchString(body.Replaces) || body.Replaces == id) {
 		refuse(w, http.StatusBadRequest, "invalid")
@@ -378,8 +381,13 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, id string, exis
 	s.cfg.Log.Event("session_opened")
 	sess.signMu.Lock()
 	sess.machine = signin.New(s.cfg.Now())
-	step, err := sess.prov.Login(sess.ctx, signin.StartInput())
-	sess.apply(step, err)
+	if _, web := sess.prov.(WebStarter); body.Web && web {
+		// No Messenger Lite step is asked for: the remote browser's handoff is the sign-in's only step.
+		sess.machine.Web(s.cfg.Now())
+	} else {
+		step, err := sess.prov.Login(sess.ctx, signin.StartInput())
+		sess.apply(step, err)
+	}
 	sess.signMu.Unlock()
 	go sess.tick()
 	reply(w, http.StatusOK, sess.status())
@@ -408,6 +416,50 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, sess *Session) 
 		refuse(w, http.StatusConflict, "wrong_step")
 		return
 	}
+	reply(w, http.StatusOK, sess.status())
+}
+
+// WebStarter is a provider that signs in with a facebook.com session's cookies (T368, meta.Provider.StartWeb).
+type WebStarter interface {
+	StartWeb(ctx context.Context, cookies map[string]string) (provider.Account, error)
+}
+
+// webSession takes the remote browser's handoff (T368): the five facebook.com cookies, from the hosting
+// Worker only. They go to StartWeb and then the same finish as a password sign-in (vault commit, connect,
+// ready). Only a sign-in waiting for the browser takes them; the cookies are cleared and never logged.
+func (s *Service) webSession(w http.ResponseWriter, r *http.Request, sess *Session) {
+	var body struct {
+		Cookies map[string]string `json:"cookies"`
+	}
+	defer func() { clear(body.Cookies) }()
+	if err := readJSON(r, 4096, &body); err != nil || len(body.Cookies) == 0 {
+		refuse(w, http.StatusBadRequest, "invalid")
+		return
+	}
+	web, ok := sess.prov.(WebStarter)
+	if !ok {
+		refuse(w, http.StatusConflict, "wrong_step")
+		return
+	}
+	sess.signMu.Lock()
+	if sess.machine == nil || sess.machine.Tick(s.cfg.Now()).State != signin.StateWaitingBrowser {
+		sess.signMu.Unlock()
+		refuse(w, http.StatusConflict, "wrong_step")
+		return
+	}
+	s.cfg.Log.Reason("signin_step", "web_session")
+	account, err := web.StartWeb(sess.ctx, body.Cookies)
+	if err == nil {
+		sess.apply(provider.LoginStep{Kind: provider.StepDone, Account: account}, nil)
+	} else {
+		sess.apply(provider.LoginStep{}, err)
+	}
+	if sess.machine.WaitingBrowser() {
+		// The browser is gone after a handoff: a sign-in that could not finish is closed, never left waiting.
+		sess.machine.Close(signin.CodeUnreachable)
+		s.cfg.Log.Reason("signin_closed", string(signin.CodeUnreachable))
+	}
+	sess.signMu.Unlock()
 	reply(w, http.StatusOK, sess.status())
 }
 

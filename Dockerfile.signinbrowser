@@ -1,0 +1,37 @@
+# The Messenger sign-in browser image (justbloom-messenger-signin-browser, T368).
+# Built and pushed by the release stage only; nothing here deploys it.
+#
+# This folder is the whole build context: nothing outside it is copied.
+#   docker buildx build --platform linux/amd64 -f Dockerfile.signinbrowser .
+#
+# Runtime (ported from the T218 test image, reviewed): Debian's own Chromium on a
+# virtual display (Xvfb), as a non-root user, tini as PID 1 to reap Chromium's
+# helpers. No extensions, no user-agent change, no automation flags, no headless.
+# --no-sandbox (BROWSER_NO_SANDBOX=1) because Cloudflare Containers give no user
+# namespaces; one container holds one person's sign-in and nothing else, and is
+# destroyed after it.
+#
+# Digests: golang:1.27.4 as the connector's Dockerfile; debian:bookworm-slim read
+# on 2026-12-19 (T218), the multi-platform index digest.
+FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS build
+ARG TARGETARCH
+WORKDIR /src
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-mod=readonly
+COPY go.mod go.sum ./
+COPY third_party/mautrix-meta/go.mod third_party/mautrix-meta/go.sum ./third_party/mautrix-meta/
+RUN go mod download
+COPY . .
+RUN go build -trimpath -ldflags="-s -w -buildid=" -o /out/signinbrowser ./cmd/signinbrowser \
+	&& chmod 0555 /out/signinbrowser
+
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends chromium xvfb xauth tini fonts-liberation fonts-noto-core fonts-noto-color-emoji ca-certificates \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& useradd -m -u 10001 signin \
+	&& mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+COPY --from=build /out/signinbrowser /usr/local/bin/signinbrowser
+USER 10001:10001
+ENV HOME=/home/signin BROWSER_NO_SANDBOX=1 PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/signinbrowser"]
